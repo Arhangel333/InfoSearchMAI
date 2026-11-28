@@ -1,0 +1,4 @@
+# Системные зависимости (Ubuntu/WSL)
+# Установка: sudo apt install libmongocxx-dev libbsoncxx-dev
+libmongocxx-dev
+libbsoncxx-dev

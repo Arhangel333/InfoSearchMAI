@@ -8,3 +8,35 @@ config.yaml
 useless
 шаблоны
 __pycache__/
+build/
+
+# CMake
+build/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.cmake
+
+# Бинарники
+tokenize_mongo
+p
+test_tokenizer
+tests/run
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# MongoDB / данные (если не хотите их в репо)
+data/
+*.csv
+*.png
+
+# Редакторы
+.vscode/
+.idea/
+*.swp
