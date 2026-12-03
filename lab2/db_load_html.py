@@ -15,7 +15,7 @@ pid = os.getpid()
 LAST_MOD = "last_modified_ts"
 TERMINAL_LOGS = f"{pid}terminal_log.txt"
 v = 0
-true_work = 0
+true_work = 1
 logs = 1
 terminal_loging = 0
 
@@ -97,6 +97,9 @@ def GetTextFromHTML(doc):
                 with open("test_text_from_html.txt", "a") as f:
                     f.write("\n\n")
                     f.write(f"{datetime.now()}\n\n")
+                    f.write("doc_id ")
+                    f.write(str(doc.get("doc_id")))
+                    f.write("\n")
                     f.write(url)
                     f.write(":\n")
                     f.write(text)
@@ -107,6 +110,9 @@ def GetTextFromHTML(doc):
         success = 0       
         if logs:
             with open("test_text_from_html.txt", "a") as f:
+                f.write("doc_id ")
+                f.write(str(doc.get("doc_id")))
+                f.write("\n")
                 f.write(url)
                 f.write(":\n")
                 
@@ -167,20 +173,51 @@ def main():
         myprint("starting cycle")
         while(True):
             
+            
+            if(start_point + counter > end_point):
+                            print("End point reached")
+                            return 0
+                        
+            if counter % 1000 == 0:
+                            print(f"Текущая позиция:{start_point + counter} обработано {counter} добавлено {success_count} продолжаем обкачку...")
+                        
             now = datetime.now()
             timestamp = int(now.timestamp())
-            doc = db.documents.find_one_and_update(
-                {"content": {"$exists": False}, 
-                 "time": {"$exists": False}},       # фильтр: нет content
-                {"$set": {
-                    "time": str(now),
-                    "Unix_time": timestamp
-                }},
-                return_document=True,
-            ) 
+            
+            
+            ## развилка для поиска по doc_id
+            if start_point != 0:
+                doc = db.documents.find_one_and_update(
+                                {"doc_id": start_point + counter},       # фильтр: нет content
+                                {"$set": {
+                                    "time": str(now),
+                                    "Unix_time": timestamp
+                                }},
+                                return_document=True,
+                            ) 
+                
+                if doc is None:
+                    print(f"Ошибка: Документ {start_point + counter} не найден")
+                    counter += 1
+                    return 0
+                if doc.get("content"):
+                    counter += 1
+                    continue
+                
+            else:
+                doc = db.documents.find_one_and_update(
+                    {"content": {"$exists": False}, 
+                    "time": {"$exists": False}},       # фильтр: нет content
+                    {"$set": {
+                        "time": str(now),
+                        "Unix_time": timestamp
+                    }},
+                    return_document=True,
+                ) 
             
             if doc is None:
                 print("Больше нет задач")
+                print(f"Вышли на doc_id {start_point + counter}")
                 break
 
             content = GetContent(doc)
@@ -222,15 +259,11 @@ def main():
                     except (FileNotFoundError, yaml.YAMLError) as e:
                         print(f"не могу прочитать конфиг: {e}")
     
-            if(counter < start_point):
-                continue
-            if(counter > end_point):
-                print("End point reached")
-                return 0
+            
+            
 
             
-            if counter % 1000 == 0:
-                print(f"Текущая позиция:{counter} продолжаем обкачку")
+            
                 
                 
             
@@ -239,7 +272,7 @@ def main():
             time.sleep(1)
             myprint(doc["url"])
     except KeyboardInterrupt:
-        print(f"Текущая позиция:{counter} Ctrl+C exit")
+        print(f"Текущая позиция:{counter} ({start_point + counter}) Ctrl+C exit")
         print(f"Successfully extracted: {success_count}, Extract errors: {extract_text_error}\n")
         print(f"Successfully wrote: {db_success}, Write on db errors: {db_errors}\n")
         return 0
