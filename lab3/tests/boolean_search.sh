@@ -1,0 +1,15 @@
+./build/boolean_search "хоккей"
+./build/boolean_search "матч"
+./build/boolean_search "хоккей AND матч"
+./build/boolean_search "хоккей OR матч"
+./build/boolean_search "хоккей AND NOT матч"
+./build/boolean_search "(хоккей OR футбол) AND матч"
+./build/boolean_search "футбол OR хоккей"
+
+./build/boolean_search "матч"
+./build/boolean_search "матчи"
+
+./build/boolean_search "лето"
+./build/boolean_search "лететь"
+./build/boolean_search "стол"
+./build/boolean_search "столяр"
