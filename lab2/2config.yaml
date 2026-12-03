@@ -16,6 +16,6 @@ logic:
  limit1: 1000000
  output_file1: part_output.txt
  db_bot: s
- start_with: 0
- end_with: 1000000
+ start_with: 157000
+ end_with: 200000
  check_interval: 10
