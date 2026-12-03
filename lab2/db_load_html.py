@@ -179,7 +179,11 @@ def main():
                             return 0
                         
             if counter % 1000 == 0:
+<<<<<<< HEAD
                             print(f"Текущая позиция:{start_point + counter} обработано {counter} добавлено {success_count} ошибки: {extract_text_error} продолжаем обкачку...")
+=======
+                            print(f"Текущая позиция:{start_point + counter} обработано {counter} добавлено {success_count} продолжаем обкачку...")
+>>>>>>> f2430b7f2c99f3e8085fe264a0391857abc9d49b
                         
             now = datetime.now()
             timestamp = int(now.timestamp())
