@@ -15,6 +15,7 @@ from selenium import webdriver
 from bs4 import BeautifulSoup
 from pymongo import MongoClient
 import pickle
+#import selenium
 
 
 #for sitemap
@@ -29,8 +30,17 @@ from pprint import pprint
 import requests
 from pymongo import MongoClient
 
-v = 0 #verbose output
-truework = 0
+v = 1 #verbose output
+truework = 1
+true_paste_into_db = 1
+logs = 1
+
+#сколько ждать загрузки страницы
+page_load_timeout = 10
+
+
+current_doc_id = 1000000        # на всякий чтобы не удалить бд
+
 
 NS = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
 
@@ -44,7 +54,7 @@ stats = {
 
 
 HEADERS = {
-    "User-Agent": "MaiSitemapParser/1.0 (+https://github.com/yourname; contact@example.com)",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
     "Accept": "application/xml, text/xml, */*",
 }
 
@@ -73,13 +83,125 @@ def same_host(url: str, domen: str) -> bool:
     nowww = domen.replace("www.", "")
     return domen in url or nowww in url
 
+
+
+import pymongo
+
+def init_doc_counter(db):
+    """
+    Инициализация счётчика doc_id:
+    1. Считает документы с url
+    2. Находит максимальный doc_id
+    3. Если есть дырки — находит первую свободную
+    4. Возвращает doc_id для следующей вставки
+    """
+    
+    # 1. Считаем документы с url
+    count_with_url = db.documents.count_documents({"url": {"$exists": True}})
+    myprint(f"Документов с url в БД: {count_with_url}")
+    
+    # 2. Находим максимальный doc_id
+    max_doc = db.documents.find_one(
+        {"doc_id": {"$exists": True}},
+        sort=[("doc_id", -1)]
+    )
+    max_id = max_doc["doc_id"] if max_doc and "doc_id" in max_doc else 0
+    myprint(f"Максимальный doc_id в БД: {max_id}")
+    
+    # 3. Проверяем совпадение
+    if count_with_url == max_id:
+        # Всё хорошо, дырок нет
+        next_id = max_id + 1
+        myprint(f"Дырок нет. Начинаем с doc_id = {next_id}")
+        return next_id
+    
+    # 4. Есть дырки — ищем первую свободную
+    myprint(f"Обнаружены дырки! count={count_with_url}, max={max_id}")
+    
+    # Получаем все занятые doc_id (отсортированные)
+    occupied_ids = set(
+        doc["doc_id"] for doc in db.documents.find(
+            {"doc_id": {"$exists": True}},
+            {"doc_id": 1, "_id": 0}
+        ).sort("doc_id", 1)
+    )
+    
+    # Ищем первую дырку от 1 до max_id + 1
+    first_free = None
+    for i in range(1, max_id + 2):
+        if i not in occupied_ids:
+            first_free = i
+            break
+    
+    myprint(f"Первая свободная дырка: doc_id = {first_free}")
+    return first_free
+
+
+def push_doc(url, domen, db):
+    """Вставка документа. Управляет глобальным current_doc_id."""
+    global current_doc_id
+    
+    # Проверка дубликата по url
+    existing = db.documents.find_one({"url": url})
+    if existing:
+        myprint(f"URL уже есть в БД (doc_id={existing.get('doc_id')}), пропускаем: {url}")
+        return  # ID не расходуется
+    
+    if not true_paste_into_db:
+        myprint(f"[dry-run] url={url}, domen={domen}, doc_id={current_doc_id}")
+        current_doc_id += 1
+        return
+    
+    # Пытаемся вставить
+    while True:
+        try:
+            db.documents.insert_one({
+                "url": url,
+                "domen": domen,
+                "doc_id": current_doc_id
+            })
+            myprint(f"Вставлен doc_id={current_doc_id}: {url}")
+            break # Успех, выходим из цикла
+        except pymongo.errors.DuplicateKeyError:
+            myprint(f"doc_id={current_doc_id} занят, ищем следующий...")
+            current_doc_id = find_next_free_id(db, current_doc_id)
+            continue
+        except Exception as e:
+            myprint(f"Ошибка вставки: {e}")
+            return
+    
+    # Логирование в файл
+    if logs:
+        with open("docs_output.txt", "a", encoding="utf-8") as pf:
+            pf.write(f"{current_doc_id}\n{url}\n{domen}\n")
+    
+    # Увеличиваем глобальный счётчик для следующего вызова
+    current_doc_id += 1
+
+
+def find_next_free_id(db, start_from):
+    """Находит следующий свободный doc_id начиная с start_from"""
+    # Получаем все doc_id >= start_from
+    occupied = set(
+        doc["doc_id"] for doc in db.documents.find(
+            {"doc_id": {"$gte": start_from}},
+            {"doc_id": 1, "_id": 0}
+        )
+    )
+    
+    candidate = start_from
+    while candidate in occupied:
+        candidate += 1
+    
+    return candidate
+
 def scroll_and_collect(
     driver,
     db: str,
     link_selector: str = "a[href]",
     step_px: int = 600,          # сколько пикселей за раз
     pause: float = 1.0,          # пауза между скроллами
-    max_steps: int = 100,        # предохранитель от бесконечности
+    max_steps: int = 1000000,        # предохранитель от бесконечности
     domen: str = "",            # для фильтрации чужих ссылок
     max_urls: int = 1000000,         # не больше 1 000 000 на финальном парсе
     max_scroll: int = 0,
@@ -88,7 +210,8 @@ def scroll_and_collect(
     Плавно прокручивает страницу и собирает все ссылки.
     Возвращает список уникальных абсолютных URL.
     """
-
+    time.sleep(5.0)
+    myprint("starting Collect")
 
     collected: set[str] = set()
     y = 0
@@ -134,23 +257,8 @@ def scroll_and_collect(
                     with open("part_output.txt", "a") as pf:
                         pf.write(href + "\n")
                         if truework:
-                            # 1. Атомарно получаем следующий ID
-                            counter = db.counters.find_one_and_update(
-                                {"_id": "doc_seq"},
-                                {"$inc": {"seq": 1}},
-                                upsert=True,
-                                return_document=True
-                            )
-                            
-                            new_doc_id = counter["seq"]
-                            
-                            # 2. Вставляем документ сразу с doc_id
-                            db.documents.insert_one({
-                                "url": href, 
-                                "domen": domen,
-                                "doc_id": new_doc_id  # Уникальный номер из счетчика
-                            })
-                            
+                            push_doc(href, domen, db)
+                                                        
                     new_count += 1
                 else:
                     myprint(f"href is in the collection already ({href})")
@@ -213,6 +321,50 @@ def fetch(url: str, timeout: int = 30) -> bytes | None:
         stats["files_failed"] += 1
         return None
 
+import time
+
+def try_robots_txt(domen, max_retries=3):
+    url = domen + "/robots.txt"
+    
+    for attempt in range(max_retries):
+        try:
+            response = requests.get(url, timeout=10, headers=HEADERS)
+            
+            if response.status_code == 200:
+                myprint("страница есть")
+                return response
+            elif response.status_code == 404:
+                myprint("страницы нет")
+                return response
+            elif response.status_code == 403:
+                myprint("доступ запрещён")
+                return response
+            elif response.status_code == 502:
+                wait_time = 5 * (attempt + 1)
+                myprint(f"502 Bad Gateway. Попытка {attempt + 1}/{max_retries}. Ждем {wait_time} сек...")
+                time.sleep(wait_time)
+                continue
+            elif response.status_code in (500, 503, 504):
+                wait_time = 5 * (attempt + 1)
+                myprint(f"Серверная ошибка {response.status_code}. Попытка {attempt + 1}/{max_retries}. Ждем {wait_time} сек...")
+                time.sleep(wait_time)
+                continue
+            else:
+                myprint(f"другой статус: {response.status_code}")
+                return response
+                
+        except requests.exceptions.Timeout:
+            myprint(f"Timeout на попытке {attempt + 1}/{max_retries}")
+            time.sleep(5)
+            continue
+        except requests.exceptions.RequestException as e:
+            myprint(f"Ошибка сети: {e}")
+            time.sleep(5)
+            continue
+    
+    myprint(f"Не удалось получить {url} после {max_retries} попыток")
+    return None
+
 
 def parse_sitemap(content: bytes) -> tuple[list[str], list[str]]:
     """
@@ -233,7 +385,7 @@ def parse_sitemap(content: bytes) -> tuple[list[str], list[str]]:
     sub_sitemaps = []
 
     if tag == "urlset":
-        for loc in root.findall(".//sm:url/sm:loc", NS):
+        for loc in root.findall(".//{*}loc", NS):
             if loc.text:
                 urls.append(loc.text.strip())
 
@@ -293,9 +445,13 @@ def crawl_sitemap(start_url: str,
             if stats["urls_collected"] >= limit:
                 print(f"Собрано страниц больше {limit}")
                 return
-            if not db.documents.find_one({"url": page_url}):
-                if truework:
-                    # 1. Атомарно получаем следующий ID
+            if truework:
+                if not db.documents.find_one({"url": page_url}):
+                
+                    push_doc(page_url, urlparse(page_url).netloc, db)
+                    
+                    
+                    """ # 1. Атомарно получаем следующий ID
                     counter = db.counters.find_one_and_update(
                         {"_id": "doc_seq"},
                         {"$inc": {"seq": 1}},
@@ -310,7 +466,7 @@ def crawl_sitemap(start_url: str,
                         "url": page_url, 
                         "domen": urlparse(page_url).netloc,
                         "doc_id": new_doc_id  # Уникальный номер из счетчика
-                    })
+                    }) """
             else:
                 myprint(page_url + "\n")
                 out_file.write(page_url + "\n")
@@ -335,26 +491,23 @@ def crawl_sitemap(start_url: str,
     return
 
 
+    
 def parse_robots_directives(domen):
-    response = requests.get(domen + "/robots.txt")
-    if response.status_code == 200:
-        myprint("страница есть")
-    elif response.status_code == 404:
-        myprint("страницы нет")
-    elif response.status_code == 403:
-        myprint("доступ запрещён")
-    else:
-        print(f"другой статус: {response.status_code}")
-        exit(0)
+    response = try_robots_txt(domen)
+    #response = requests.get(domen + "/robots.txt", headers=HEADERS)
+        
+    
     response = response.text.split('\n')
+    myprint(response)
     robots_json = {}
+    current_dict = {}
     for line in response:
         line = line.strip()
-        if ":" not in line:
+        if ":" not in line or line.startswith('#'):
             continue
         key, val = line.split(':', 1)
         key = key.strip().lower()
-        val = val.strip().lower()
+        val = val.strip()
         #print(key, val)
         if key.lower() == 'user-agent' or key.lower() == 'sitemap':
             if key.lower() == 'sitemap':
@@ -363,17 +516,17 @@ def parse_robots_directives(domen):
                 current_dict.setdefault(key, set()).add(val)
                 continue
             robots_json.setdefault(key, {})
-            robots_json[key].setdefault(val, {})   # ← агент внутри
+            robots_json[key].setdefault(val, {})
             current_dict = robots_json["user-agent"][val]
-            #current_dict.setdefault(val, set()).add(val)
-            #current_dict = robots_json[val]
             continue
         current_dict.setdefault(key, set()).add(val)
-    
 
-    #pprint(robots_json)
+
+    if "__global__" in robots_json and "sitemap" in robots_json["__global__"]:
         
-    return robots_json
+        return robots_json
+    else:
+        return None
 
 
 
@@ -441,142 +594,139 @@ def main():
     with open(file, "r") as f:
         yam = yaml.safe_load(f)
         
-    client = MongoClient(yam["db"]["client"])
+    
+    db_client = yam["db"]["client"]
+    client = MongoClient(db_client)
     db = client["crawler"]
+    
+    global current_doc_id 
+    current_doc_id = init_doc_counter(db)
+    
+    target_numb = 0
+    
+    for target, domen in zip(yam["logic"]["target"], yam["logic"]["domen"]):
+        target_numb += 1
+        myprint(f"Target {target_numb}: {target}")
+        myprint(f"Domen {target_numb}: {domen}")
 
 
-    if yam["logic"]["mode"] == "sitemap":
-        
-        domen = yam["logic"]["domen"]
-        robots_json = parse_robots_directives(domen)       
-        craw_delay, sitemap, allow, disallow = get_robots_args(robots_json, HEADERS["User-Agent"])
-        
-        if craw_delay == 0:
-            craw_delay = 0.3
-        start_url = sitemap
-        out_path = yam["logic"]["output_file1"]
-        try:
-            limit = int(yam["logic"]["limit1"])
-        except:
-            limit = 1_000_000
+        robots_json = parse_robots_directives(domen) 
+        myprint(robots_json)
 
-        print(f"Start:  {start_url}")
-        print(f"Output: {out_path}")
-        print(f"Limit:  {limit}")
-        print()
-
-        t0 = time.time()
-        
-        
-        
-
-
-        with open(out_path, "w", encoding="utf-8") as out:
-            crawl_sitemap(start_url, out, db, limit=limit, delay=craw_delay)
-
-        elapsed = time.time() - t0
-        print()
-        print("=" * 60)
-        print(f"Готово за {elapsed:.1f} сек")
-        print(f"Файлов обработано: {stats['files_ok']} (ошибок: {stats['files_failed']})")
-        print(f"URL собрано:       {stats['urls_collected']}")
-        print(f"Записано в:        {out_path}")
-    else:
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        if yam["logic"]["mode"] == "selenium":
+        if robots_json is not None:
             
-            driver = webdriver.Chrome(service=service, options=options)
+     
+            craw_delay, sitemap, allow, disallow = get_robots_args(robots_json, HEADERS["User-Agent"])
             
-            url0 = yam["logic"]["target"]
-            myprint(f"{url0}")
-            
-            headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36"
-            }
+            if not sitemap:
+                myprint(f"Sitemap не найден для {domen}, пропускаем")
+                continue 
+    
+            if craw_delay == 0:
+                craw_delay = 0.3
+            start_url = sitemap
+            try:
+                out_path = yam["logic"]["output_file"]
+            except:
+                out_path = "output_file.txt"
             
             try:
-                db_client = yam["db"]["client"]
-                client = MongoClient(db_client)
-                db = client["crawler"]
-                driver.get(yam["logic"]["target"])
-                chunk = scroll_and_collect(
-                    driver,
-                    db, 
-                    link_selector=yam["logic"]["el_signature"],
-                    step_px=600,          # сколько пикселей за раз
-                    pause= 1.0,          # пауза между скроллами
-                    max_steps= 10000000,        # предохранитель от бесконечности
-                    domen= yam["logic"]["domen"],            # для фильтрации чужих ссылок
-                    max_urls=1000001,
-                    max_scroll = yam["logic"]["scroll_to_the_end_true"],
-                )
-                
-                myprint(chunk)
-                with open("output.txt", "w", encoding="utf-8") as f:
-                    for url in chunk:
-                        f.write(url + "\n")
-                
-            finally:
-                driver.quit()
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            """ 
-            url1 = yam["logic"]["target1"]
-            myprint(f"{url1}")
+                limit = int(yam["logic"]["limit"])
+            except:
+                limit = 1_000_000
 
-            headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36"
-            }
+            print(f"Start:  {start_url}")
+            print(f"Output: {out_path}")
+            print(f"Limit:  {limit}")
+            print()
+
+            t0 = time.time()
+            
+            
+            
+
+
+            with open(out_path, "w", encoding="utf-8") as out:
+                crawl_sitemap(start_url, out, db, limit=limit, delay=craw_delay)
+
+            elapsed = time.time() - t0
+            print()
+            print("=" * 60)
+            print(f"Готово за {elapsed:.1f} сек")
+            print(f"Файлов обработано: {stats['files_ok']} (ошибок: {stats['files_failed']})")
+            print(f"URL собрано:       {stats['urls_collected']}")
+            print(f"Записано в:        {out_path}")
+        else:
+            
+            
+            
+            
                 
+            
+        
+                myprint("Selenium case")
+                driver = webdriver.Chrome(service=service, options=options)
+
+                # 1. Сначала включаем Network
+                driver.execute_cdp_cmd("Network.enable", {})
+
+                # 2. Потом задаем заголовки
+                driver.execute_cdp_cmd("Network.setExtraHTTPHeaders", {
+                    "headers": HEADERS
+                })
                 
-            try:
-                driver.get(url1)
+                driver.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {
+                    "source": """
+                        Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
+                    """
+                })
                 
-                
-                x = "0"
-                while(x=="0"):
-                    html = driver.page_source   # ← готовый HTML после JS
-                    myprint(html)
-                    x = input(x)
+                try:
                     
-                    soup = BeautifulSoup(html, 'lxml')
-                    pagestag = soup.find_all(attrs={"class": yam["logic"]["pagetag2"]})
+                    
+                    
+                    
+                        
+                    driver.set_page_load_timeout(page_load_timeout)
+                    try:
+                        driver.get(target)
+
+                    except Exception as e:
+                        myprint(f"Unknown Exception: {e}")
+                        continue
+                    
+                    myprint("Prestarting Collect")
+                    chunk = scroll_and_collect(
+                        driver,
+                        db, 
+                        link_selector=yam["logic"]["el_signature"],
+                        step_px=600,          # сколько пикселей за раз
+                        pause= 1.0,          # пауза между скроллами
+                        max_steps= 10000000,        # предохранитель от бесконечности
+                        domen= domen,            # для фильтрации чужих ссылок
+                        max_urls=1000001,
+                        max_scroll = yam["logic"]["scroll_to_the_end_true"],
+                    )
+                    
+                    myprint(chunk)
+                    with open("output.txt", "w", encoding="utf-8") as f:
+                        for url in chunk:
+                            f.write(url + "\n")
+                        
+                        
+                finally:
+                    driver.quit()
                 
-                    for i in pagestag:
-                        maxpage = i
-                        if(i['href'][0] == '/'):
-                            i['href'] = yam["logic"]["domen1"] + i['href']
-                            myprint(i['href'])
-
-
-
-            finally:
-                driver.quit() """
-            # end of selenium mode
+                
+                
+                
+                
+                
+                
+                
+                
+                
+                # end of selenium mode
 
 
 

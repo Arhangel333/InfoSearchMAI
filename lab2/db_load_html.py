@@ -10,6 +10,14 @@ import trafilatura
 import time
 
 
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
+    "Accept": "application/xml, text/xml, */*",
+}
+
+
+proxy = "http://193.124.33.31:2052"  # скопированный IP:порт 
+PROXY = {"http": proxy, "https": proxy}
 
 pid = os.getpid()
 LAST_MOD = "last_modified_ts"
@@ -18,6 +26,8 @@ v = 0
 true_work = 1
 logs = 1
 terminal_loging = 0
+
+timeout_var = 5
 
 
 def myprint(text):
@@ -59,11 +69,12 @@ def IsNeedUpdate(last_mod, doc):
 def GetContent(doc):
     try:
         url = doc["url"]
-        r = requests.get(doc["url"], timeout=5)
+        r = requests.get(doc["url"], timeout=5, headers=HEADERS, proxies=PROXY)
         # ПРОВЕРКА КОДА ОТВЕТА
         if r.status_code != 200:
             with open(TERMINAL_LOGS, "a") as f:
                 f.write(f"Ошибка {r.status_code} для {url} время: {datetime.now()}\n")
+            exit(0) 
     except Exception as e:
         print(f"ошибка: {e}")
         return None 
@@ -83,7 +94,8 @@ def GetTextFromHTML(doc):
     
 
     
-    html = GetContent(doc)           
+    html = GetContent(doc)
+              
     text = trafilatura.extract(html)
     
     if text:
@@ -99,6 +111,9 @@ def GetTextFromHTML(doc):
                     f.write(f"{datetime.now()}\n\n")
                     f.write("doc_id ")
                     f.write(str(doc.get("doc_id")))
+                    f.write("\n")
+                    f.write("PID: ")
+                    f.write(str(pid))
                     f.write("\n")
                     f.write(url)
                     f.write(":\n")
@@ -143,6 +158,16 @@ def main():
         sys.exit(1)
 
     file = sys.argv[1]
+    
+    if "-proxy" in sys.argv:
+        idx = sys.argv.index("-proxy")
+        if idx + 1 < len(sys.argv):
+            global proxy
+            proxy = sys.argv[idx + 1]
+        else:
+            print("Expected arg_proxy after -proxy")
+            
+    print(f"Using proxy: {proxy}")       
 
     with open(file, "r") as f:
         yam = yaml.safe_load(f)
@@ -179,11 +204,7 @@ def main():
                             return 0
                         
             if counter % 1000 == 0:
-<<<<<<< HEAD
                             print(f"Текущая позиция:{start_point + counter} обработано {counter} добавлено {success_count} ошибки: {extract_text_error} продолжаем обкачку...")
-=======
-                            print(f"Текущая позиция:{start_point + counter} обработано {counter} добавлено {success_count} продолжаем обкачку...")
->>>>>>> f2430b7f2c99f3e8085fe264a0391857abc9d49b
                         
             now = datetime.now()
             timestamp = int(now.timestamp())
@@ -246,11 +267,11 @@ def main():
                 #db.documents.update_one({"_id": doc["_id"]}, {"$set": {LAST_MOD: str(now), "text": text}})
         
             with open(TERMINAL_LOGS, "a") as f:
-                f.write(f"\n{pid}: Прогресс: {counter} время: {datetime.now() - now}\n")         
+                f.write(f"\n{pid}: Прогресс: {counter} время: {datetime.now() - now} {proxy}\n")         
             #print(f"{pid}: Прогресс: {counter}\n", end="", flush=True)
             
             if not terminal_loging:
-                print(f"{pid}: Прогресс: {counter} время: {datetime.now() - now}")  
+                print(f"{pid}: Прогресс: {counter} время: {datetime.now() - now} {proxy}")  
             
             counter+=1
             if counter % yam["logic"]["check_interval"] == 0:
@@ -273,7 +294,7 @@ def main():
             
             
             
-            time.sleep(1)
+            time.sleep(timeout_var)
             myprint(doc["url"])
     except KeyboardInterrupt:
         print(f"Текущая позиция:{counter} ({start_point + counter}) Ctrl+C exit")

@@ -44,10 +44,18 @@ int main() {
         return 1;
     }
     
+    
+
     mongoc_database_t* db = mongoc_client_get_database(client, "crawler");
     mongoc_collection_t* src = mongoc_database_get_collection(db, "tokens_stemmed");
     mongoc_collection_t* dst = mongoc_database_get_collection(db, "tokens_compressed");
-    
+
+    // Удаляем старую коллекцию, если она существует
+    /* mongoc_collection_drop(dst, NULL);
+    // Создаём заново
+    dst = mongoc_database_get_collection(db, "tokens_compressed"); */
+
+
     bson_t* count_filter = bson_new();
     int64_t src_count = mongoc_collection_count_documents(
         src, count_filter, NULL, NULL, NULL, NULL
