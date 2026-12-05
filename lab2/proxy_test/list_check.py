@@ -11,7 +11,7 @@ with open(sys.argv[1], "r") as f:
             proxy = "http://" + line
             proxies = {"http": proxy, "https": proxy}
             try:
-                response = requests.get("https://httpbin.org/ip", proxies=proxies, timeout=10)
+                response = requests.get("https://httpbin.org/ip", proxies=proxies, timeout=15)
                 print(response.json())  # покажет IP прокси
                 with open("working_proxy.txt", "a") as out:
                     out.write(proxy)

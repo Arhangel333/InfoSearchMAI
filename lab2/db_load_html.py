@@ -21,14 +21,17 @@ PROXY = {"http": proxy, "https": proxy}
 
 pid = os.getpid()
 LAST_MOD = "last_modified_ts"
-TERMINAL_LOGS = f"{pid}terminal_log.txt"
+TERMINAL_LOGS = f"logs/{pid}terminal_log.txt"
 v = 0
 true_work = 1
 logs = 1
 terminal_loging = 0
+terminal_in_file = 0
 
 timeout_var = 5
 
+curr_doc_id = 0
+need_proxy = 1 
 
 def myprint(text):
     if(v):
@@ -69,7 +72,12 @@ def IsNeedUpdate(last_mod, doc):
 def GetContent(doc):
     try:
         url = doc["url"]
-        r = requests.get(doc["url"], timeout=5, headers=HEADERS, proxies=PROXY)
+        global need_proxy
+        if need_proxy:
+            r = requests.get(doc["url"], timeout=15, headers=HEADERS, proxies=PROXY)
+        else:
+            r = requests.get(doc["url"], timeout=15, headers=HEADERS)
+        
         # ПРОВЕРКА КОДА ОТВЕТА
         if r.status_code != 200:
             with open(TERMINAL_LOGS, "a") as f:
@@ -104,6 +112,9 @@ def GetTextFromHTML(doc):
             # Количество слов
             word_count = len(text.split())
             success = 1
+            
+            global curr_doc_id
+            curr_doc_id = doc.get("doc_id")
             
             if logs:
                 with open("test_text_from_html.txt", "a") as f:
@@ -166,8 +177,11 @@ def main():
             proxy = sys.argv[idx + 1]
         else:
             print("Expected arg_proxy after -proxy")
-            
-    print(f"Using proxy: {proxy}")       
+        print(f"Using proxy: {proxy}") 
+    else:
+        global need_proxy
+        need_proxy = 0        
+        print(f"No Using proxy")
 
     with open(file, "r") as f:
         yam = yaml.safe_load(f)
@@ -265,13 +279,14 @@ def main():
                 else:
                     db_success +=1
                 #db.documents.update_one({"_id": doc["_id"]}, {"$set": {LAST_MOD: str(now), "text": text}})
-        
-            with open(TERMINAL_LOGS, "a") as f:
-                f.write(f"\n{pid}: Прогресс: {counter} время: {datetime.now() - now} {proxy}\n")         
-            #print(f"{pid}: Прогресс: {counter}\n", end="", flush=True)
+
+            if terminal_in_file:
+                with open(TERMINAL_LOGS, "a") as f:
+                    f.write(f"\n{pid}: Прогресс: {counter} doc_id {curr_doc_id} время: {datetime.now() - now} {proxy}\n")         
+                #print(f"{pid}: Прогресс: {counter}\n", end="", flush=True)
             
             if not terminal_loging:
-                print(f"{pid}: Прогресс: {counter} время: {datetime.now() - now} {proxy}")  
+                print(f"{pid}: Прогресс: {counter} doc_id {curr_doc_id} время: {datetime.now() - now} {proxy}")  
             
             counter+=1
             if counter % yam["logic"]["check_interval"] == 0:
