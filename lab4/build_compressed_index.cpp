@@ -51,9 +51,13 @@ int main() {
     mongoc_collection_t* dst = mongoc_database_get_collection(db, "tokens_compressed");
 
     // Удаляем старую коллекцию, если она существует
-    /* mongoc_collection_drop(dst, NULL);
+    //mongoc_collection_drop(dst, NULL);
+    bson_error_t error;
+    if (!mongoc_collection_drop(dst, &error)) {
+        fprintf(stderr, "Drop failed: %s\n", error.message);
+    }
     // Создаём заново
-    dst = mongoc_database_get_collection(db, "tokens_compressed"); */
+    dst = mongoc_database_get_collection(db, "tokens_compressed");
 
 
     bson_t* count_filter = bson_new();
