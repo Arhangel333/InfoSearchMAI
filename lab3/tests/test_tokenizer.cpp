@@ -1,7 +1,7 @@
 #include "test_framework.h"
 #include "../tokenizer.h"
 
-// ===== Базовые тесты =====
+
 
 TEST(tokenizer_empty) {
     auto tokens = tokenize("");
@@ -28,9 +28,9 @@ TEST(tokenizer_multiple_words) {
 
 TEST(tokenizer_positions) {
     auto tokens = tokenize("мама мыла раму");
-    ASSERT_EQ(tokens[0].position, 0u);   // "мама" с позиции 0
-    ASSERT_EQ(tokens[1].position, 5u);   // "мыла" с позиции 5
-    ASSERT_EQ(tokens[2].position, 10u);  // "раму" с позиции 10
+    ASSERT_EQ(tokens[0].position, 0u);   
+    ASSERT_EQ(tokens[1].position, 5u);   
+    ASSERT_EQ(tokens[2].position, 10u);  
     return true;
 }
 
@@ -40,7 +40,7 @@ TEST(tokenizer_multiple_spaces) {
     return true;
 }
 
-// ===== Lowercase =====
+
 
 TEST(tokenizer_lowercase_default) {
     auto tokens = tokenize("МАМА МЫЛА РАМУ");
@@ -60,27 +60,27 @@ TEST(tokenizer_lowercase_disabled) {
     return true;
 }
 
-// ===== min_length =====
+
 
 TEST(tokenizer_min_length_default) {
     auto tokens = tokenize("я иду в дом");
-    // По умолчанию min_length = 1, все слова проходят
+    
     ASSERT_EQ(tokens.size(), 4u);
     return true;
 }
 
 TEST(tokenizer_min_length_filter) {
     TokenizerConfig cfg;
-    cfg.min_length = 3;  // только слова длиной >= 3 символов
+    cfg.min_length = 3;  
     auto tokens = tokenize("я иду в дом", cfg);
-    // "я" (1) и "в" (1) отсеиваются, остаются "иду" и "дом"
+    
     ASSERT_EQ(tokens.size(), 2u);
     ASSERT_EQ(tokens[0].text, "иду");
     ASSERT_EQ(tokens[1].text, "дом");
     return true;
 }
 
-// ===== Пунктуация =====
+
 
 TEST(tokenizer_punctuation) {
     auto tokens = tokenize("Привет, мир!");
@@ -96,7 +96,7 @@ TEST(tokenizer_only_punctuation) {
     return true;
 }
 
-// ===== UTF-8 =====
+
 
 TEST(tokenizer_utf8_cyrillic) {
     auto tokens = tokenize("Привет мир");
@@ -122,25 +122,25 @@ TEST(tokenizer_utf8_mixed) {
     return true;
 }
 
-// ===== Числа =====
+
 
 TEST(tokenizer_numbers) {
     auto tokens = tokenize("В 2024 году");
-    // Зависит от реализации: либо 3 токена, либо 2 (если числа пропускаются)
+    
     ASSERT_TRUE(tokens.size() >= 2u);
     return true;
 }
 
-// ===== Дефис =====
+
 
 TEST(tokenizer_hyphen_word) {
     auto tokens = tokenize("Санкт-Петербург");
-    // Зависит от реализации: 1 или 2 токена
+    
     ASSERT_TRUE(tokens.size() >= 1u);
     return true;
 }
 
-// ===== utf8_length =====
+
 
 TEST(utf8_length_ascii) {
     ASSERT_EQ(utf8_length("hello"), 5u);
@@ -167,7 +167,7 @@ TEST(utf8_length_empty) {
     return true;
 }
 
-// ===== compute_stats =====
+
 
 TEST(stats_empty) {
     std::vector<Token> tokens;
@@ -181,7 +181,7 @@ TEST(stats_basic) {
     auto tokens = tokenize("мама мыла раму");
     auto stats = compute_stats(tokens);
     ASSERT_EQ(stats.token_count, 3u);
-    // Все слова по 4 символа
+    
     ASSERT_TRUE(stats.avg_length > 3.9 && stats.avg_length < 4.1);
     ASSERT_EQ(stats.min_length, 4u);
     ASSERT_EQ(stats.max_length, 4u);
@@ -192,12 +192,12 @@ TEST(stats_different_lengths) {
     auto tokens = tokenize("я иду в большой дом");
     auto stats = compute_stats(tokens);
     ASSERT_EQ(stats.token_count, 5u);
-    ASSERT_EQ(stats.min_length, 1u);   // "я", "в"
-    ASSERT_EQ(stats.max_length, 7u);   // "большой"
+    ASSERT_EQ(stats.min_length, 1u);   
+    ASSERT_EQ(stats.max_length, 7u);   
     return true;
 }
 
-// ===== Main =====
+
 
 int main(int argc, char* argv[]) {
     std::string filter = (argc > 1) ? argv[1] : "";

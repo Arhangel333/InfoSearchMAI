@@ -1,7 +1,7 @@
 #include "test_framework.h"
 #include "../stemmer.h"
 
-// ===== Базовые тесты =====
+
 
 TEST(stemmer_empty) {
     ASSERT_EQ(stem_token(""), "");
@@ -9,19 +9,19 @@ TEST(stemmer_empty) {
 }
 
 TEST(stemmer_short_word) {
-    // Короткие слова не должны ломаться
+    
     std::string result = stem_token("я");
     ASSERT_TRUE(result.size() >= 1);
     return true;
 }
 
 TEST(stemmer_same_word) {
-    // Одно и то же слово — один и тот же стем
+    
     ASSERT_EQ(stem_token("мама"), stem_token("мама"));
     return true;
 }
 
-// ===== Словоформы "мама" =====
+
 
 TEST(stemmer_mama_nominative) {
     std::string base = stem_token("мама");
@@ -58,7 +58,7 @@ TEST(stemmer_mama_plural) {
     return true;
 }
 
-// ===== Словоформы "дом" =====
+
 
 TEST(stemmer_dom_all_forms) {
     std::string base = stem_token("дом");
@@ -78,13 +78,13 @@ TEST(stemmer_dom_plural) {
     return true;
 }
 
-// ===== Глаголы =====
+
 
 TEST(stemmer_verb_read) {
     std::string base = stem_token("читать");
     std::string past = stem_token("читал");
     std::string pres = stem_token("читает");
-    // Все формы должны дать одну основу
+    
     ASSERT_EQ(base, past);
     ASSERT_EQ(base, pres);
     return true;
@@ -99,7 +99,7 @@ TEST(stemmer_verb_run) {
     return true;
 }
 
-// ===== Прилагательные =====
+
 
 TEST(stemmer_adj_beautiful) {
     std::string masc = stem_token("красивый");
@@ -112,7 +112,7 @@ TEST(stemmer_adj_beautiful) {
     return true;
 }
 
-// ===== Разные слова должны давать разные стемы =====
+
 
 TEST(stemmer_different_words) {
     std::string s1 = stem_token("мама");
@@ -128,7 +128,7 @@ TEST(stemmer_different_roots) {
     return true;
 }
 
-// ===== UTF-8 =====
+
 
 TEST(stemmer_utf8_ё) {
     std::string result = stem_token("ёлка");
@@ -137,7 +137,7 @@ TEST(stemmer_utf8_ё) {
 }
 
 TEST(stemmer_utf8_no_crash) {
-    // Проверка, что не падает на разных UTF-8 символах
+    
     std::string r1 = stem_token("Всё хорошо");
     std::string r2 = stem_token("Ёжик");
     ASSERT_TRUE(r1.size() >= 1);
@@ -145,7 +145,7 @@ TEST(stemmer_utf8_no_crash) {
     return true;
 }
 
-// ===== Main =====
+
 
 int main(int argc, char* argv[]) {
     std::string filter = (argc > 1) ? argv[1] : "";
